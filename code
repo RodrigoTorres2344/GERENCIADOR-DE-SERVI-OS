@@ -1,0 +1,138 @@
+import os
+import openpyxl
+from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+from openpyxl.utils import get_column_letter
+from datetime import datetime
+
+PASTA_SAIDA = "planilhas_lojas"
+COLUNAS = ["DATA", "OUTBACK", "SAÍDA", "CHEGADA", "VALOR", "SOLICITANTE"]
+LARGURAS = [12, 22, 10, 10, 12, 35]
+
+HEADER_FILL = PatternFill("solid", start_color="000000", end_color="000000")
+HEADER_FONT = Font(bold=True, color="FFFFFF", name="Arial", size=11)
+HEADER_ALIGN = Alignment(horizontal="center", vertical="center")
+DATA_FONT = Font(name="Arial", size=10)
+DATA_ALIGN_CENTER = Alignment(horizontal="center", vertical="center")
+DATA_ALIGN_LEFT = Alignment(horizontal="left", vertical="center")
+THIN = Side(style="thin", color="CCCCCC")
+BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+ROW_FILL_ALT = PatternFill("solid", start_color="F2F2F2", end_color="F2F2F2")
+
+
+def caminho_loja(loja: str) -> str:
+    os.makedirs(PASTA_SAIDA, exist_ok=True)
+    nome = loja.strip().upper().replace(" ", "_")
+    return os.path.join(PASTA_SAIDA, f"{nome}.xlsx")
+
+
+def carregar_ou_criar(loja: str):
+    path = caminho_loja(loja)
+    if os.path.exists(path):
+        wb = openpyxl.load_workbook(path)
+        ws = wb.active
+    else:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = loja.strip().upper()
+        ws.row_dimensions[1].height = 22
+        for col, (titulo, largura) in enumerate(zip(COLUNAS, LARGURAS), start=1):
+            cell = ws.cell(row=1, column=col, value=titulo)
+            cell.font = HEADER_FONT
+            cell.fill = HEADER_FILL
+            cell.alignment = HEADER_ALIGN
+            cell.border = BORDER
+            ws.column_dimensions[get_column_letter(col)].width = largura
+    return wb, ws, path
+
+
+def formatar_linha(ws, row: int):
+    fill = ROW_FILL_ALT if row % 2 == 0 else None
+    for col in range(1, len(COLUNAS) + 1):
+        cell = ws.cell(row=row, column=col)
+        cell.font = DATA_FONT
+        cell.border = BORDER
+        cell.alignment = DATA_ALIGN_CENTER if col != 6 else DATA_ALIGN_LEFT
+        if fill:
+            cell.fill = fill
+
+
+def inserir_servico(loja: str, data: str, saida: str, chegada: str, valor: float, solicitante: str):
+    wb, ws, path = carregar_ou_criar(loja)
+    proxima_linha = ws.max_row + 1
+    ws.cell(row=proxima_linha, column=1, value=data)
+    ws.cell(row=proxima_linha, column=2, value=loja.strip().upper())
+    ws.cell(row=proxima_linha, column=3, value=saida)
+    ws.cell(row=proxima_linha, column=4, value=chegada)
+    cell_valor = ws.cell(row=proxima_linha, column=5, value=valor)
+    cell_valor.number_format = '#,##0.00'
+    ws.cell(row=proxima_linha, column=6, value=solicitante)
+    formatar_linha(ws, proxima_linha)
+    wb.save(path)
+    print(f"  Registro salvo em: {path} (linha {proxima_linha})")
+
+
+def listar_registros(loja: str):
+    path = caminho_loja(loja)
+    if not os.path.exists(path):
+        print(f"  Nenhuma planilha encontrada para '{loja}'.")
+        return
+    wb = openpyxl.load_workbook(path, data_only=True)
+    ws = wb.active
+    print(f"\n  {'DATA':<12} {'SAÍDA':<8} {'CHEGADA':<10} {'VALOR':<12} {'SOLICITANTE'}")
+    print("  " + "-" * 65)
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        if any(c is not None for c in row):
+            data, _, saida, chegada, valor, solicitante = row
+            print(f"  {str(data):<12} {str(saida):<8} {str(chegada):<10} R$ {float(valor or 0):<10.2f} {solicitante or ''}")
+
+
+def menu():
+    print("\n" + "="*50)
+    print("  GERENCIADOR DE SERVIÇOS POR LOJA")
+    print("="*50)
+    print("  1 - Inserir novo serviço")
+    print("  2 - Ver registros de uma loja")
+    print("  3 - Sair")
+    return input("\n  Escolha uma opção: ").strip()
+
+
+def input_valor(prompt: str) -> float:
+    while True:
+        try:
+            return float(input(prompt).replace(",", "."))
+        except ValueError:
+            print("  Valor inválido. Use números (ex: 260.00)")
+
+
+def main():
+    while True:
+        opcao = menu()
+
+        if opcao == "1":
+            print("\n  --- NOVO SERVIÇO ---")
+            loja = input("  Nome da loja (ex: ITAQUERA): ").strip()
+            if not loja:
+                print("  Nome da loja não pode ser vazio.")
+                continue
+            data = input("  Data (ex: 01/mai): ").strip()
+            saida = input("  Horário de saída (ex: 15:30): ").strip()
+            chegada = input("  Horário de chegada (ex: 17:00): ").strip()
+            valor = input_valor("  Valor (ex: 260.00): ")
+            solicitante = input("  Solicitante: ").strip()
+
+            inserir_servico(loja, data, saida, chegada, valor, solicitante)
+            print(f"  ✓ Serviço registrado com sucesso!")
+
+        elif opcao == "2":
+            loja = input("\n  Nome da loja: ").strip()
+            listar_registros(loja)
+
+        elif opcao == "3":
+            print("\n  Até logo!\n")
+            break
+        else:
+            print("  Opção inválida.")
+
+
+if __name__ == "__main__":
+    main()
